@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Mi Shifter Calendar</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      background: var(--bg); color: #fff; padding: 8px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .nav { display: flex; align-items: center; gap: 6px; }
+    .nav h1 { font-size: 16px; font-weight: 700; text-transform: capitalize; min-width: 130px; text-align: center; }
+    button {
+      border: none; border-radius: 8px; cursor: pointer; font-weight: 600;
+      background: #1e293b; color: #fff; padding: 7px 10px; font-size: 13px;
+    }
+    button:active { opacity: 0.75; }
+    button.primary { background: var(--accent); }
+    button.danger { background: #dc2626; }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #ef4444; margin-right: 4px; }
+    .status-dot.on { background: #22c55e; }
+
+    .weekdays {
+      display: grid; grid-template-columns: repeat(7, 1fr);
+      background: #1e293b; color: #cbd5e1; text-align: center;
+      font-size: 11px; font-weight: 700; padding: 4px 0;
+    }
+    .grid {
+      flex: 1; display: grid; grid-template-columns: repeat(7, 1fr);
+      grid-auto-rows: 1fr; background: var(--border); gap: 1px; overflow: hidden;
+    }
+    .cell {
+      background: var(--surface); padding: 2px; display: flex; flex-direction: column;
+      overflow-y: auto; cursor: pointer; position: relative; min-height: 0;
+    }
+    .cell.other { background: #f1f5f9; opacity: 0.55; }
+    .cell.today { box-shadow: inset 0 0 0 2px var(--accent); }
+    .day-num {
+      font-size: 11px; font-weight: 700; line-height: 1; margin-bottom: 2px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .events { display: flex; flex-direction: column; gap: 2px; }
+    .ev-item {
+      font-size: 10.5px; line-height: 1.12; padding: 2px 3px; border-radius: 3px;
+      word-break: break-word; white-space: normal; overflow-wrap: anywhere;
+    }
+    .ev-item.fill-text { background: transparent !important; padding: 1px 0; }
+
+    /* Modales */
+    .backdrop {
+      position: fixed; inset: 0; background: rgba(15,23,42,0.65);
+      display: none; align-items: flex-end; justify-content: center; z-index: 50;
+    }
+    .backdrop.open { display: flex; }
+    .sheet {
+      background: #fff; width: 100%; max-width: 520px; max-height: 88dvh;
+      border-radius: 16px 16px 0 0; padding: 14px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; }
+    .sheet-head h2 { font-size: 16px; }
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px; border-radius: 8px; border: 1px solid var(--border); font-size: 13px;
+    }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-group label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    input[type="text"], input[type="time"], textarea {
+      width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      padding: 5px 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+      border: 1px solid rgba(0,0,0,0.12); cursor: pointer;
+    }
+    .check-row { display: flex; gap: 14px; font-size: 13px; align-items: center; }
+    .check-row label { display: flex; align-items: center; gap: 5px; font-weight: 600; color: var(--text); }
+    input[type="color"] { width: 38px; height: 32px; border: 1px solid var(--border); border-radius: 6px; padding: 2px; background: #fff; }
+    .toast {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      background: #0f172a; color: #fff; padding: 8px 14px; border-radius: 20px;
+      font-size: 12px; display: none; z-index: 100;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="nav">
+    <button onclick="changeMonth(-1)">◀</button>
+    <h1 id="monthTitle"></h1>
+    <button onclick="changeMonth(1)">▶</button>
+  </div>
+  <div class="nav">
+    <button id="syncBtn" onclick="connectAndSync()"><span id="dot" class="status-dot"></span>Sync</button>
+    <button onclick="openSettings()">⚙️</button>
+  </div>
+</header>
+
+<div class="weekdays">
+  <div>L</div><div>M</div><div>X</div><div>J</div><div>V</div><div>S</div><div>D</div>
+</div>
+<div id="grid" class="grid"></div>
+
+<!-- Modal Día / Evento -->
+<div id="dayModal" class="backdrop" onclick="if(event.target===this) closeModal('dayModal')">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2 id="modalDateTitle"></h2>
+      <button onclick="closeModal('dayModal')">✕</button>
+    </div>
+
+    <div id="dayEventList" style="display:flex;flex-direction:column;gap:6px;"></div>
+
+    <hr style="border:none;border-top:1px solid #e2e8f0;" />
+    <div style="font-size:13px;font-weight:700;" id="formTitle">Nuevo apunte / turno</div>
+
+    <div class="presets">
+      <span class="chip" style="background:#fef08a;color:#713f12" onclick="applyPreset('Mañana','#fef08a','#713f12',true,true)">Mañana</span>
+      <span class="chip" style="background:#fed7aa;color:#7c2d12" onclick="applyPreset('Tarde','#fed7aa','#7c2d12',true,true)">Tarde</span>
+      <span class="chip" style="background:#1e3a8a;color:#ffffff" onclick="applyPreset('Noche','#1e3a8a','#ffffff',true,true)">Noche</span>
+      <span class="chip" style="background:#bbf7d0;color:#14532d" onclick="applyPreset('Libre','#bbf7d0','#14532d',true,true)">Libre</span>
+      <span class="chip" style="background:#fecaca;color:#7f1d1d" onclick="applyPreset('Importante','#fecaca','#7f1d1d',true,false)">Resaltar</span>
+    </div>
+
+    <div class="form-group">
+      <label>Texto visible en la casilla</label>
+      <input type="text" id="evSummary" placeholder="Ej: Mañana 07-15 / Médico / Revisión..." />
+    </div>
+
+    <div class="row">
+      <div class="form-group" style="flex:1">
+        <label>Hora inicio (opcional)</label>
+        <input type="time" id="evTime" />
+      </div>
+      <div class="form-group">
+        <label>Fondo</label>
+        <input type="color" id="evBg" value="#fef08a" />
+      </div>
+      <div class="form-group">
+        <label>Texto</label>
+        <input type="color" id="evFg" value="#0f172a" />
+      </div>
+    </div>
+
+    <div class="check-row">
+      <label><input type="checkbox" id="evFill" checked /> Pintar casilla entera</label>
+      <label><input type="checkbox" id="evBold" checked /> Negrita</label>
+    </div>
+
+    <div class="form-group">
+      <label>Nota adicional (solo visible al abrir)</label>
+      <textarea id="evDesc" rows="2" placeholder="Detalles..."></textarea>
+    </div>
+
+    <div class="row" style="justify-content:flex-end;">
+      <button id="deleteBtn" class="danger" style="display:none;margin-right:auto;" onclick="deleteCurrentEvent()">Borrar</button>
+      <button onclick="resetForm()">Limpiar</button>
+      <button class="primary" onclick="saveEvent()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Ajustes -->
+<div id="settingsModal" class="backdrop" onclick="if(event.target===this) closeModal('settingsModal')">
+  <div class="sheet">
+    <div class="sheet-head">
+      <h2>Conexión Google Calendar</h2>
+      <button onclick="closeModal('settingsModal')">✕</button>
+    </div>
+    <div class="form-group">
+      <label>ID de cliente OAuth (Google Cloud)</label>
+      <input type="text" id="clientIdInput" placeholder="123456...apps.googleusercontent.com" />
+    </div>
+    <p style="font-size:12px;color:#64748b;line-height:1.4;">
+      Los estilos (colores, negrita y fondo de casilla) se guardan al final de la descripción del evento en Google Calendar como <code>[SHIFTER:{...}]</code> para que se sincronicen entre dispositivos.
+    </p>
+    <button class="primary" onclick="saveSettings()">Guardar y conectar</button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
+  const TAG_RE = /\n?\[SHIFTER:(\{[^}]+\})\]/;
+
+  let viewDate = new Date();
+  viewDate.setDate(1);
+  let selectedYMD = '';
+  let editingEventId = null;
+  let accessToken = null;
+  let tokenClient = null;
+  let eventsCache = JSON.parse(localStorage.getItem('shifter_events') || '[]');
+
+  function toast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(t._id);
+    t._id = setTimeout(() => t.style.display = 'none', 2600);
+  }
+
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function toYMD(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+  function nextDay(ymd) {
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+  }
+
+  function parseStyle(desc = '') {
+    const m = desc.match(TAG_RE);
+    let style = { bg: '#e2e8f0', fg: '#0f172a', b: 0, f: 0 };
+    if (m) { try { style = { ...style, ...JSON.parse(m[1]) }; } catch {} }
+    return { style, cleanDesc: desc.replace(TAG_RE, '').trim() };
+  }
+
+  function buildDescription(cleanDesc, style) {
+    const tag = `[SHIFTER:${JSON.stringify(style)}]`;
+    return cleanDesc ? `${cleanDesc}\n${tag}` : tag;
+  }
+
+  function getEventDates(ev) {
+    const dates = [];
+    if (ev.start?.date) {
+      let cur = ev.start.date;
+      const end = ev.end?.date || nextDay(cur);
+      while (cur < end) { dates.push(cur); cur = nextDay(cur); }
+    } else if (ev.start?.dateTime) {
+      dates.push(toYMD(new Date(ev.start.dateTime)));
+    }
+    return dates;
+  }
+
+  function renderGrid() {
+    const y = viewDate.getFullYear(), m = viewDate.getMonth();
+    document.getElementById('monthTitle').textContent =
+      viewDate.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
+
+    const firstDay = new Date(y, m, 1);
+    const startOffset = (firstDay.getDay() + 6) % 7; // Lunes = 0
+    const startDate = new Date(y, m, 1 - startOffset);
+    const todayYMD = toYMD(new Date());
+
+    // Indexar eventos por día
+    const map = {};
+    for (const ev of eventsCache) {
+      for (const d of getEventDates(ev)) {
+        (map[d] ||= []).push(ev);
+      }
+    }
+
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '';
+
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(startDate);
+      d.setDate(startDate.getDate() + i);
+      const ymd = toYMD(d);
+      const dayEvents = map[ymd] || [];
+
+      const cell = document.createElement('div');
+      cell.className = 'cell' + (d.getMonth() !== m ? ' other' : '') + (ymd === todayYMD ? ' today' : '');
+      cell.onclick = () => openDay(ymd);
+
+      // Si algún evento pide pintar la casilla entera, aplicamos su fondo
+      let cellBg = '', cellFg = '';
+      for (const ev of dayEvents) {
+        const { style } = parseStyle(ev.description);
+        if (style.f) { cellBg = style.bg; cellFg = style.fg; break; }
+      }
+      if (cellBg) { cell.style.background = cellBg; cell.style.color = cellFg; }
+
+      const num = document.createElement('div');
+      num.className = 'day-num';
+      num.textContent = d.getDate();
+      cell.appendChild(num);
+
+      const list = document.createElement('div');
+      list.className = 'events';
+
+      for (const ev of dayEvents) {
+        const { style } = parseStyle(ev.description);
+        const item = document.createElement('div');
+        item.className = 'ev-item' + (style.f && cellBg === style.bg ? ' fill-text' : '');
+        item.style.background = style.bg;
+        item.style.color = style.fg;
+        item.style.fontWeight = style.b ? '700' : '400';
+
+        let prefix = '';
+        if (ev.start?.dateTime) {
+          const dt = new Date(ev.start.dateTime);
+          prefix = `${pad(dt.getHours())}:${pad(dt.getMinutes())} `;
+        }
+        item.textContent = prefix + (ev.summary || '(Sin título)');
+        list.appendChild(item);
+      }
+
+      cell.appendChild(list);
+      grid.appendChild(cell);
+    }
+  }
+
+  function changeMonth(delta) {
+    viewDate.setMonth(viewDate.getMonth() + delta);
+    renderGrid();
+    if (accessToken) fetchMonthEvents();
+  }
+
+  function openDay(ymd) {
+    selectedYMD = ymd;
+    const [y, m, d] = ymd.split('-');
+    document.getElementById('modalDateTitle').textContent = `${d}/${m}/${y}`;
+    renderDayList();
+    resetForm();
+    document.getElementById('dayModal').classList.add('open');
+  }
+
+  function renderDayList() {
+    const box = document.getElementById('dayEventList');
+    box.innerHTML = '';
+    const list = eventsCache.filter(ev => getEventDates(ev).includes(selectedYMD));
+    if (!list.length) {
+      box.innerHTML = '<div style="font-size:12px;color:#64748b;">Sin eventos este día.</div>';
+      return;
+    }
+    for (const ev of list) {
+      const { style, cleanDesc } = parseStyle(ev.description);
+      const row = document.createElement('div');
+      row.className = 'list-item';
+      row.style.borderLeft = `6px solid ${style.bg}`;
+      row.innerHTML = `
+        <div>
+          <div style="font-weight:700">${ev.summary || '(Sin título)'}</div>
+          ${cleanDesc ? `<div style="font-size:11px;color:#64748b">${cleanDesc}</div>` : ''}
+        </div>
+        <button onclick="editEvent('${ev.id}')">Editar</button>
+      `;
+      box.appendChild(row);
+    }
+  }
+
+  function editEvent(id) {
+    const ev = eventsCache.find(e => e.id === id);
+    if (!ev) return;
+    editingEventId = id;
+    const { style, cleanDesc } = parseStyle(ev.description);
+    document.getElementById('formTitle').textContent = 'Editando evento';
+    document.getElementById('evSummary').value = ev.summary || '';
+    document.getElementById('evDesc').value = cleanDesc;
+    document.getElementById('evBg').value = style.bg;
+    document.getElementById('evFg').value = style.fg;
+    document.getElementById('evFill').checked = !!style.f;
+    document.getElementById('evBold').checked = !!style.b;
+    if (ev.start?.dateTime) {
+      const dt = new Date(ev.start.dateTime);
+      document.getElementById('evTime').value = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    } else {
+      document.getElementById('evTime').value = '';
+    }
+    document.getElementById('deleteBtn').style.display = 'inline-block';
+  }
+
+  function resetForm() {
+    editingEventId = null;
+    document.getElementById('formTitle').textContent = 'Nuevo apunte / turno';
+    document.getElementById('evSummary').value = '';
+    document.getElementById('evTime').value = '';
+    document.getElementById('evDesc').value = '';
+    document.getElementById('deleteBtn').style.display = 'none';
+  }
+
+  function applyPreset(text, bg, fg, bold, fill) {
+    const inp = document.getElementById('evSummary');
+    if (!inp.value.trim()) inp.value = text;
+    document.getElementById('evBg').value = bg;
+    document.getElementById('evFg').value = fg;
+    document.getElementById('evBold').checked = bold;
+    document.getElementById('evFill').checked = fill;
+  }
+
+  function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+  function openSettings() {
+    document.getElementById('clientIdInput').value = localStorage.getItem('shifter_client_id') || '';
+    document.getElementById('settingsModal').classList.add('open');
+  }
+  function saveSettings() {
+    const cid = document.getElementById('clientIdInput').value.trim();
+    if (!cid) return toast('Pega un ID de cliente válido');
+    localStorage.setItem('shifter_client_id', cid);
+    tokenClient = null;
+    closeModal('settingsModal');
+    connectAndSync();
+  }
+
+  // --- GOOGLE CALENDAR API ---
+  function connectAndSync() {
+    const cid = localStorage.getItem('shifter_client_id');
+    if (!cid) { openSettings(); return toast('Configura primero tu ID de cliente'); }
+    if (!window.google?.accounts?.oauth2) return toast('Cargando Google, reintenta en 2s');
+
+    if (!tokenClient) {
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: cid,
+        scope: SCOPE,
+        callback: (resp) => {
+          if (resp.error) return toast('Error de acceso: ' + resp.error);
+          accessToken = resp.access_token;
+          document.getElementById('dot').classList.add('on');
+          fetchMonthEvents();
+        }
+      });
+    }
+    tokenClient.requestAccessToken({ prompt: accessToken ? '' : 'consent' });
+  }
+
+  async function apiFetch(url, options = {}) {
+    if (!accessToken) throw new Error('NO_AUTH');
+    const res = await fetch(url, {
+      ...options,
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
+    });
+    if (res.status === 401) {
+      accessToken = null;
+      document.getElementById('dot').classList.remove('on');
+      throw new Error('EXPIRED');
+    }
+    if (!res.ok && res.status !== 204) throw new Error('API_ERR');
+    return res.status === 204 ? null : res.json();
+  }
+
+  async function fetchMonthEvents() {
+    try {
+      const y = viewDate.getFullYear(), m = viewDate.getMonth();
+      const timeMin = new Date(y, m, -7).toISOString();
+      const timeMax = new Date(y, m + 1, 14).toISOString();
+      const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime&maxResults=250`;
+      const data = await apiFetch(url);
+      eventsCache = data.items || [];
+      localStorage.setItem('shifter_events', JSON.stringify(eventsCache));
+      renderGrid();
+      toast('Sincronizado con Google Calendar');
+    } catch (e) {
+      toast(e.message === 'EXPIRED' ? 'Sesión caducada: pulsa Sync' : 'Error al sincronizar');
+    }
+  }
+
+  async function saveEvent() {
+    const summary = document.getElementById('evSummary').value.trim();
+    if (!summary) return toast('Escribe un texto para la casilla');
+    if (!accessToken) { connectAndSync(); return toast('Conecta primero con Google'); }
+
+    const timeVal = document.getElementById('evTime').value;
+    const style = {
+      bg: document.getElementById('evBg').value,
+      fg: document.getElementById('evFg').value,
+      b: document.getElementById('evBold').checked ? 1 : 0,
+      f: document.getElementById('evFill').checked ? 1 : 0
+    };
+    const description = buildDescription(document.getElementById('evDesc').value.trim(), style);
+
+    let start, end;
+    if (timeVal) {
+      const s = new Date(`${selectedYMD}T${timeVal}:00`);
+      const e = new Date(s.getTime() + 60 * 60 * 1000);
+      start = { dateTime: s.toISOString() };
+      end = { dateTime: e.toISOString() };
+    } else {
+      start = { date: selectedYMD };
+      end = { date: nextDay(selectedYMD) };
+    }
+
+    const body = JSON.stringify({ summary, description, start, end });
+    try {
+      if (editingEventId) {
+        await apiFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${editingEventId}`, { method: 'PATCH', body });
+      } else {
+        await apiFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events`, { method: 'POST', body });
+      }
+      await fetchMonthEvents();
+      renderDayList();
+      resetForm();
+      toast
