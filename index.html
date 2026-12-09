@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <link rel="manifest" href="manifest.json" />
   <title>Mi Shifter Calendar</title>
@@ -21,14 +21,19 @@
     body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
     header {
-      background: var(--bg); color: #fff; padding: 8px 10px;
+      background: var(--bg); color: #fff;
+      /* Baja el menú para que no lo tape el orificio de la cámara ni la barra de estado:
+         zona segura del sistema + 28px fijos (en Android el safe-area a veces es 0). */
+      padding: calc(env(safe-area-inset-top, 0px) + 28px) 10px 10px;
+      padding-top: max(calc(env(safe-area-inset-top, 0px) + 28px), 34px);
+      min-height: 72px;
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
     }
     .nav { display: flex; align-items: center; gap: 6px; }
     .nav h1 { font-size: 16px; font-weight: 700; text-transform: capitalize; min-width: 130px; text-align: center; }
     button {
       border: none; border-radius: 8px; cursor: pointer; font-weight: 600;
-      background: #1e293b; color: #fff; padding: 7px 10px; font-size: 13px;
+      background: #1e293b; color: #fff; padding: 10px 12px; font-size: 14px; min-height: 44px;
     }
     button:active { opacity: 0.75; }
     button.primary { background: var(--accent); }
@@ -44,6 +49,7 @@
     .grid {
       flex: 1; display: grid; grid-template-columns: repeat(7, 1fr);
       grid-auto-rows: 1fr; background: var(--border); gap: 1px; overflow: hidden;
+      touch-action: pan-y;
     }
     .cell {
       background: var(--surface); padding: 2px; display: flex; flex-direction: column;
@@ -334,7 +340,7 @@
 
       const cell = document.createElement('div');
       cell.className = 'cell' + (d.getMonth() !== m ? ' other' : '') + (ymd === todayYMD ? ' today' : '');
-      cell.onclick = () => openDay(ymd);
+      cell.onclick = () => { if (window._suppressCellClick) return; openDay(ymd); };
 
       // Si algún evento pide pintar la casilla entera, aplicamos su fondo
       let cellBg = '', cellFg = '';
@@ -714,9 +720,38 @@
     }
   }
 
+  // --- Deslizar para cambiar de mes ---
+  // Desliza a la izquierda = mes siguiente, a la derecha = mes anterior.
+  // Un deslizamiento no debe abrir el día que se tocó al empezar el gesto.
+  let swipeStartX = 0, swipeStartY = 0, swipeStartTime = 0, swipeMoved = false;
+  function setupSwipe() {
+    const gridEl = document.getElementById('grid');
+    if (!gridEl || gridEl._swipeReady) return;
+    gridEl._swipeReady = true;
+    gridEl.addEventListener('touchstart', (e) => {
+      const t0 = e.changedTouches[0];
+      swipeStartX = t0.clientX; swipeStartY = t0.clientY;
+      swipeStartTime = Date.now(); swipeMoved = false;
+    }, { passive: true });
+    gridEl.addEventListener('touchend', (e) => {
+      const t0 = e.changedTouches[0];
+      const dx = t0.clientX - swipeStartX;
+      const dy = t0.clientY - swipeStartY;
+      // Gesto horizontal claro y rápido, no un desplazamiento vertical ni un toque.
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - swipeStartTime < 800) {
+        swipeMoved = true;
+        window._suppressCellClick = true;
+        setTimeout(() => { window._suppressCellClick = false; }, 350);
+        changeMonth(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+  }
+
   // --- Arranque ---
   applyFont(localStorage.getItem('shifter_font') || '');
   renderGrid();
+  setupSwipe();
+  setTimeout(() => toast('Desliza a izquierda o derecha para cambiar de mes'), 1200);
   registerNativeRedirectListener();
   // Si ya hay una sesión guardada válida (APK), sincronizar al abrir.
   if (accessToken && Date.now() < tokenExpiresAt) {
