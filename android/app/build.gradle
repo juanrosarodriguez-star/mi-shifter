@@ -16,7 +16,28 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Clave de firma fija para las builds debug: la APK siempre se firma
+    // con el mismo certificado, así su huella SHA-1 no cambia en cada
+    // compilación y el cliente OAuth de Android de Google la reconoce.
+    // El keystore viaja en el repo como base64 (es una clave debug, no
+    // secreta) y se reconstruye aquí al configurar la build.
+    def debugKeystore = file('debug.keystore')
+    if (!debugKeystore.exists()) {
+        debugKeystore.bytes = java.util.Base64.decoder.decode(file('debug.keystore.b64').text.trim())
+    }
+    signingConfigs {
+        debug {
+            storeFile debugKeystore
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+            storeType 'PKCS12'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
