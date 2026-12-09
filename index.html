@@ -223,7 +223,7 @@
       Los estilos (colores, negrita y fondo de casilla) se guardan al final de la descripción del evento en Google Calendar como <code>[SHIFTER:{...}]</code> para que se sincronicen entre dispositivos.
     </p>
     <p style="font-size:12px;color:#64748b;line-height:1.4;">
-      En la APK, al pulsar Sync el inicio de sesión se abre en el navegador del sistema (Chrome), no dentro de la app, porque Google bloquea el login dentro de un WebView. El cliente OAuth debe ser de tipo «Aplicación web» y tener añadida esta redirección autorizada: <code>com.juanma.mishifter:/oauth2redirect</code>
+      La app ya trae configurado el cliente OAuth de Google («Mi Shifter APK Desktop»); al pulsar Sync el inicio de sesión se abre en el navegador del sistema (Chrome), no dentro de la app, porque Google bloquea el login dentro de un WebView. Si alguna vez hay que cambiarlo, pega aquí otro ID de cliente y se usará ese.
     </p>
     <button class="primary" onclick="saveSettings()">Guardar y conectar</button>
   </div>
@@ -237,6 +237,14 @@
   // Redirección OAuth para la APK (flujo de app instalada, RFC 8252):
   // debe estar en "URI de redirección autorizados" del cliente OAuth web.
   const REDIRECT_URI = 'com.juanma.mishifter:/oauth2redirect';
+  // Cliente OAuth ya creado en Google Cloud (proyecto «Mi Shifter Calendar»):
+  // tipo Aplicación de escritorio, para el flujo PKCE nativo de la APK.
+  // Es un identificador público, no un secreto; el usuario puede
+  // sustituirlo en Ajustes y se guardará el suyo en su lugar.
+  const DEFAULT_CLIENT_ID = '613490065199-ku1oaqegjmsf7qk9elfc5m52c2h9bcka.apps.googleusercontent.com';
+  function getClientId() {
+    return (localStorage.getItem('shifter_client_id') || '').trim() || DEFAULT_CLIENT_ID;
+  }
   const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
   const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -470,13 +478,12 @@
 
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
   function openSettings() {
-    document.getElementById('clientIdInput').value = localStorage.getItem('shifter_client_id') || '';
+    document.getElementById('clientIdInput').value = getClientId();
     document.getElementById('fontInput').value = localStorage.getItem('shifter_font') || '';
     document.getElementById('settingsModal').classList.add('open');
   }
   function saveSettings() {
-    const cid = document.getElementById('clientIdInput').value.trim();
-    if (!cid) return toast('Pega un ID de cliente válido');
+    const cid = document.getElementById('clientIdInput').value.trim() || DEFAULT_CLIENT_ID;
     localStorage.setItem('shifter_client_id', cid);
     applyFont(document.getElementById('fontInput').value);
     tokenClient = null;
@@ -522,8 +529,7 @@
       .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
   async function nativeConnect() {
-    const cid = localStorage.getItem('shifter_client_id');
-    if (!cid) { openSettings(); return toast('Configura primero tu ID de cliente'); }
+    const cid = getClientId();
     if (accessToken && Date.now() < tokenExpiresAt) return fetchMonthEvents();
     if (refreshToken) {
       if (await refreshAccessToken()) return fetchMonthEvents();
@@ -565,7 +571,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
-          client_id: localStorage.getItem('shifter_client_id') || '',
+          client_id: getClientId(),
           code,
           code_verifier: localStorage.getItem('shifter_pkce_verifier') || '',
           redirect_uri: REDIRECT_URI,
@@ -588,7 +594,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
-          client_id: localStorage.getItem('shifter_client_id') || '',
+          client_id: getClientId(),
           refresh_token: refreshToken,
           grant_type: 'refresh_token'
         })
@@ -611,8 +617,7 @@
   function connectAndSync() {
     // En la APK, login en el navegador del sistema; en web, GIS como antes.
     if (isNative()) return nativeConnect();
-    const cid = localStorage.getItem('shifter_client_id');
-    if (!cid) { openSettings(); return toast('Configura primero tu ID de cliente'); }
+    const cid = getClientId();
     if (!window.google?.accounts?.oauth2) return toast('Cargando Google, reintenta en 2s');
 
     if (!tokenClient) {
