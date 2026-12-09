@@ -1,1 +1,1 @@
-{"name": "mi-shifter-calendar", "private": true, "version": "1.0.0"}
+{"dependencies":{"@capacitor/android":"7.4.5","@capacitor/app":"7.1.2","@capacitor/browser":"7.0.5","@capacitor/core":"7.4.5"},"description":"Calendario mensual estilo Shifter sincronizado con Google Calendar. App web (index.html) envuelta con Capacitor para generar la APK Android.","devDependencies":{"@capacitor/cli":"7.4.5"},"name":"mi-shifter-calendar","private":true,"scripts":{"build:apk":"npx cap sync android && cd android && ./gradlew assembleDebug","sync":"npx cap sync android"},"version":"1.0.0"}

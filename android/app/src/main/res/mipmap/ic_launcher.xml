@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icono para Android < 26 (sin adaptive icon): vector completo con fondo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0f172a"
+        android:pathData="M0,0 h108 v108 h-108 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M28,26 h52 a8,8 0 0 1 8,8 v46 a8,8 0 0 1 -8,8 h-52 a8,8 0 0 1 -8,-8 v-46 a8,8 0 0 1 8,-8 Z" />
+    <path
+        android:fillColor="#2563eb"
+        android:pathData="M28,26 h52 a8,8 0 0 1 8,8 v6 h-68 v-6 a8,8 0 0 1 8,-8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,20 h8 v12 h-8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66,20 h8 v12 h-8 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,60 c0,-6 -5,-9 -12,-9 c-8,0 -13,4 -13,9 c0,12 26,4 26,15 c0,6 -6,9 -13,9 c-8,0 -13,-4 -13,-10"
+        android:strokeColor="#0f172a"
+        android:strokeWidth="6"
+        android:strokeLineCap="round" />
+</vector>

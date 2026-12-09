@@ -1,0 +1,8 @@
+{
+	"appId": "com.juanma.mishifter",
+	"appName": "Mi Shifter Calendar",
+	"webDir": "www",
+	"server": {
+		"androidScheme": "https"
+	}
+}

@@ -1,0 +1,10 @@
+node_modules/
+www/
+# Capacitor / Android generados
+android/app/build/
+android/build/
+android/.gradle/
+android/app/src/main/assets/public/
+android/*.iml
+android/local.properties
+.DS_Store

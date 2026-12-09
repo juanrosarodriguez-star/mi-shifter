@@ -15,8 +15,9 @@
       --text: #0f172a;
       --muted: #64748b;
       --accent: #2563eb;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font); }
     body { background: var(--bg); color: var(--text); height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
 
     header {
@@ -80,7 +81,7 @@
     }
     .form-group { display: flex; flex-direction: column; gap: 4px; }
     .form-group label { font-size: 12px; font-weight: 600; color: var(--muted); }
-    input[type="text"], input[type="time"], textarea {
+    input[type="text"], input[type="time"], textarea, select {
       width: 100%; padding: 8px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
     }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -106,6 +107,7 @@
     <button onclick="changeMonth(-1)">◀</button>
     <h1 id="monthTitle"></h1>
     <button onclick="changeMonth(1)">▶</button>
+    <button onclick="goToday()">Hoy</button>
   </div>
   <div class="nav">
     <button id="syncBtn" onclick="connectAndSync()"><span id="dot" class="status-dot"></span>Sync</button>
@@ -159,6 +161,18 @@
       </div>
     </div>
 
+    <div class="form-group">
+      <label>Tipo de letra de este apunte</label>
+      <select id="evFont">
+        <option value="">Predeterminada</option>
+        <option value="Arial, Helvetica, sans-serif">Arial</option>
+        <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+        <option value="Verdana, sans-serif">Verdana</option>
+        <option value="Georgia, 'Times New Roman', serif">Georgia (serif)</option>
+        <option value="'Courier New', monospace">Courier New (monoespaciada)</option>
+      </select>
+    </div>
+
     <div class="check-row">
       <label><input type="checkbox" id="evFill" checked /> Pintar casilla entera</label>
       <label><input type="checkbox" id="evBold" checked /> Negrita</label>
@@ -188,8 +202,22 @@
       <label>ID de cliente OAuth (Google Cloud)</label>
       <input type="text" id="clientIdInput" placeholder="123456...apps.googleusercontent.com" />
     </div>
+    <div class="form-group">
+      <label>Tipo de letra de toda la app</label>
+      <select id="fontInput">
+        <option value="">Predeterminada del sistema</option>
+        <option value="Arial, Helvetica, sans-serif">Arial</option>
+        <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+        <option value="Verdana, sans-serif">Verdana</option>
+        <option value="Georgia, 'Times New Roman', serif">Georgia (serif)</option>
+        <option value="'Courier New', monospace">Courier New (monoespaciada)</option>
+      </select>
+    </div>
     <p style="font-size:12px;color:#64748b;line-height:1.4;">
       Los estilos (colores, negrita y fondo de casilla) se guardan al final de la descripción del evento en Google Calendar como <code>[SHIFTER:{...}]</code> para que se sincronicen entre dispositivos.
+    </p>
+    <p style="font-size:12px;color:#64748b;line-height:1.4;">
+      En la APK, al pulsar Sync el inicio de sesión se abre en el navegador del sistema (Chrome), no dentro de la app, porque Google bloquea el login dentro de un WebView. El cliente OAuth debe ser de tipo «Aplicación web» y tener añadida esta redirección autorizada: <code>com.juanma.mishifter:/oauth2redirect</code>
     </p>
     <button class="primary" onclick="saveSettings()">Guardar y conectar</button>
   </div>
@@ -200,14 +228,44 @@
 <script>
   const SCOPE = 'https://www.googleapis.com/auth/calendar.events';
   const TAG_RE = /\n?\[SHIFTER:(\{[^}]+\})\]/;
+  // Redirección OAuth para la APK (flujo de app instalada, RFC 8252):
+  // debe estar en "URI de redirección autorizados" del cliente OAuth web.
+  const REDIRECT_URI = 'com.juanma.mishifter:/oauth2redirect';
+  const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+  const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+
+  // true solo dentro de la APK (Capacitor nativo); en web/PWA es false.
+  function isNative() {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }
+  function capPlugin(name) {
+    return window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null;
+  }
 
   let viewDate = new Date();
   viewDate.setDate(1);
   let selectedYMD = '';
   let editingEventId = null;
-  let accessToken = null;
+  let accessToken = localStorage.getItem('shifter_access_token') || null;
+  let tokenExpiresAt = Number(localStorage.getItem('shifter_token_expires_at') || 0);
+  let refreshToken = localStorage.getItem('shifter_refresh_token') || null;
   let tokenClient = null;
   let eventsCache = JSON.parse(localStorage.getItem('shifter_events') || '[]');
+
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // Tipo de letra global de la app (Ajustes).
+  function applyFont(font) {
+    if (font) {
+      document.documentElement.style.setProperty('--font', font);
+      localStorage.setItem('shifter_font', font);
+    } else {
+      document.documentElement.style.removeProperty('--font');
+      localStorage.removeItem('shifter_font');
+    }
+  }
 
   function toast(msg) {
     const t = document.getElementById('toast');
@@ -225,7 +283,7 @@
 
   function parseStyle(desc = '') {
     const m = desc.match(TAG_RE);
-    let style = { bg: '#e2e8f0', fg: '#0f172a', b: 0, f: 0 };
+    let style = { bg: '#e2e8f0', fg: '#0f172a', b: 0, f: 0, ft: '' };
     if (m) { try { style = { ...style, ...JSON.parse(m[1]) }; } catch {} }
     return { style, cleanDesc: desc.replace(TAG_RE, '').trim() };
   }
@@ -301,6 +359,7 @@
         item.style.background = style.bg;
         item.style.color = style.fg;
         item.style.fontWeight = style.b ? '700' : '400';
+        if (style.ft) item.style.fontFamily = style.ft;
 
         let prefix = '';
         if (ev.start?.dateTime) {
@@ -314,6 +373,13 @@
       cell.appendChild(list);
       grid.appendChild(cell);
     }
+  }
+
+  function goToday() {
+    viewDate = new Date();
+    viewDate.setDate(1);
+    renderGrid();
+    if (accessToken) fetchMonthEvents();
   }
 
   function changeMonth(delta) {
@@ -346,8 +412,8 @@
       row.style.borderLeft = `6px solid ${style.bg}`;
       row.innerHTML = `
         <div>
-          <div style="font-weight:700">${ev.summary || '(Sin título)'}</div>
-          ${cleanDesc ? `<div style="font-size:11px;color:#64748b">${cleanDesc}</div>` : ''}
+          <div style="font-weight:700">${escapeHtml(ev.summary || '(Sin título)')}</div>
+          ${cleanDesc ? `<div style="font-size:11px;color:#64748b">${escapeHtml(cleanDesc)}</div>` : ''}
         </div>
         <button onclick="editEvent('${ev.id}')">Editar</button>
       `;
@@ -365,6 +431,7 @@
     document.getElementById('evDesc').value = cleanDesc;
     document.getElementById('evBg').value = style.bg;
     document.getElementById('evFg').value = style.fg;
+    document.getElementById('evFont').value = style.ft || '';
     document.getElementById('evFill').checked = !!style.f;
     document.getElementById('evBold').checked = !!style.b;
     if (ev.start?.dateTime) {
@@ -382,6 +449,7 @@
     document.getElementById('evSummary').value = '';
     document.getElementById('evTime').value = '';
     document.getElementById('evDesc').value = '';
+    document.getElementById('evFont').value = '';
     document.getElementById('deleteBtn').style.display = 'none';
   }
 
@@ -397,19 +465,146 @@
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
   function openSettings() {
     document.getElementById('clientIdInput').value = localStorage.getItem('shifter_client_id') || '';
+    document.getElementById('fontInput').value = localStorage.getItem('shifter_font') || '';
     document.getElementById('settingsModal').classList.add('open');
   }
   function saveSettings() {
     const cid = document.getElementById('clientIdInput').value.trim();
     if (!cid) return toast('Pega un ID de cliente válido');
     localStorage.setItem('shifter_client_id', cid);
+    applyFont(document.getElementById('fontInput').value);
     tokenClient = null;
     closeModal('settingsModal');
     connectAndSync();
   }
 
   // --- GOOGLE CALENDAR API ---
+  function storeTokens(data) {
+    accessToken = data.access_token || null;
+    tokenExpiresAt = Date.now() + (Number(data.expires_in || 3600) - 60) * 1000;
+    if (data.refresh_token) {
+      refreshToken = data.refresh_token;
+      localStorage.setItem('shifter_refresh_token', refreshToken);
+    }
+    if (accessToken) {
+      localStorage.setItem('shifter_access_token', accessToken);
+      localStorage.setItem('shifter_token_expires_at', String(tokenExpiresAt));
+      document.getElementById('dot').classList.add('on');
+    }
+  }
+  function clearTokens() {
+    accessToken = null; refreshToken = null; tokenExpiresAt = 0;
+    localStorage.removeItem('shifter_access_token');
+    localStorage.removeItem('shifter_refresh_token');
+    localStorage.removeItem('shifter_token_expires_at');
+    document.getElementById('dot').classList.remove('on');
+  }
+
+  // --- Login nativo (APK): navegador del sistema + PKCE (RFC 8252) ---
+  // Google bloquea el login OAuth dentro de un WebView ("disallowed_useragent"),
+  // por eso en la APK se abre Chrome y Google devuelve a la app con el
+  // esquema com.juanma.mishifter:/oauth2redirect (ver AndroidManifest.xml).
+  function randomString(len) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
+    const arr = new Uint8Array(len);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, b => chars[b % chars.length]).join('');
+  }
+  async function pkceChallenge(verifier) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return btoa(String.fromCharCode(...new Uint8Array(digest)))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function nativeConnect() {
+    const cid = localStorage.getItem('shifter_client_id');
+    if (!cid) { openSettings(); return toast('Configura primero tu ID de cliente'); }
+    if (accessToken && Date.now() < tokenExpiresAt) return fetchMonthEvents();
+    if (refreshToken) {
+      if (await refreshAccessToken()) return fetchMonthEvents();
+    }
+    try {
+      const verifier = randomString(64);
+      localStorage.setItem('shifter_pkce_verifier', verifier);
+      const challenge = await pkceChallenge(verifier);
+      const params = new URLSearchParams({
+        client_id: cid,
+        redirect_uri: REDIRECT_URI,
+        response_type: 'code',
+        scope: SCOPE,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        access_type: 'offline',
+        prompt: 'consent'
+      });
+      const url = `${GOOGLE_AUTH_URL}?${params.toString()}`;
+      const Browser = capPlugin('Browser');
+      if (Browser) await Browser.open({ url, presentationStyle: 'fullscreen' });
+      else window.open(url, '_blank');
+    } catch (e) {
+      toast('No se pudo abrir el inicio de sesión');
+    }
+  }
+  async function handleNativeRedirect(url) {
+    const u = new URL(url);
+    if (u.searchParams.get('error')) {
+      toast('Error de acceso: ' + u.searchParams.get('error'));
+      return;
+    }
+    const code = u.searchParams.get('code');
+    if (!code) return;
+    const Browser = capPlugin('Browser');
+    if (Browser) { try { await Browser.close(); } catch {} }
+    try {
+      const res = await fetch(GOOGLE_TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: localStorage.getItem('shifter_client_id') || '',
+          code,
+          code_verifier: localStorage.getItem('shifter_pkce_verifier') || '',
+          redirect_uri: REDIRECT_URI,
+          grant_type: 'authorization_code'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.access_token) throw new Error(data.error || 'TOKEN_ERR');
+      localStorage.removeItem('shifter_pkce_verifier');
+      storeTokens(data);
+      fetchMonthEvents();
+    } catch (e) {
+      toast('Error al completar el inicio de sesión');
+    }
+  }
+  async function refreshAccessToken() {
+    if (!refreshToken) return false;
+    try {
+      const res = await fetch(GOOGLE_TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: localStorage.getItem('shifter_client_id') || '',
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token'
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.access_token) { clearTokens(); return false; }
+      storeTokens(data);
+      return true;
+    } catch { return false; }
+  }
+  function registerNativeRedirectListener() {
+    const App = capPlugin('App');
+    if (!App || App._shifterListener) return;
+    App._shifterListener = true;
+    App.addListener('appUrlOpen', ({ url }) => {
+      if (url && url.startsWith('com.juanma.mishifter:')) handleNativeRedirect(url);
+    });
+  }
+
   function connectAndSync() {
+    // En la APK, login en el navegador del sistema; en web, GIS como antes.
+    if (isNative()) return nativeConnect();
     const cid = localStorage.getItem('shifter_client_id');
     if (!cid) { openSettings(); return toast('Configura primero tu ID de cliente'); }
     if (!window.google?.accounts?.oauth2) return toast('Cargando Google, reintenta en 2s');
@@ -420,8 +615,7 @@
         scope: SCOPE,
         callback: (resp) => {
           if (resp.error) return toast('Error de acceso: ' + resp.error);
-          accessToken = resp.access_token;
-          document.getElementById('dot').classList.add('on');
+          storeTokens({ access_token: resp.access_token, expires_in: resp.expires_in || 3600 });
           fetchMonthEvents();
         }
       });
@@ -429,15 +623,17 @@
     tokenClient.requestAccessToken({ prompt: accessToken ? '' : 'consent' });
   }
 
-  async function apiFetch(url, options = {}) {
+  async function apiFetch(url, options = {}, _retried = false) {
     if (!accessToken) throw new Error('NO_AUTH');
     const res = await fetch(url, {
       ...options,
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
     });
     if (res.status === 401) {
-      accessToken = null;
-      document.getElementById('dot').classList.remove('on');
+      if (!_retried && refreshToken && await refreshAccessToken()) {
+        return apiFetch(url, options, true);
+      }
+      clearTokens();
       throw new Error('EXPIRED');
     }
     if (!res.ok && res.status !== 204) throw new Error('API_ERR');
@@ -470,7 +666,8 @@
       bg: document.getElementById('evBg').value,
       fg: document.getElementById('evFg').value,
       b: document.getElementById('evBold').checked ? 1 : 0,
-      f: document.getElementById('evFill').checked ? 1 : 0
+      f: document.getElementById('evFill').checked ? 1 : 0,
+      ft: document.getElementById('evFont').value || ''
     };
     const description = buildDescription(document.getElementById('evDesc').value.trim(), style);
 
@@ -486,6 +683,7 @@
     }
 
     const body = JSON.stringify({ summary, description, start, end });
+    const wasEditing = !!editingEventId;
     try {
       if (editingEventId) {
         await apiFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${editingEventId}`, { method: 'PATCH', body });
@@ -495,4 +693,36 @@
       await fetchMonthEvents();
       renderDayList();
       resetForm();
-      toast
+      toast(wasEditing ? 'Evento actualizado' : 'Evento guardado');
+    } catch (e) {
+      toast(e.message === 'EXPIRED' ? 'Sesión caducada: pulsa Sync' : 'Error al guardar el evento');
+    }
+  }
+
+  async function deleteCurrentEvent() {
+    if (!editingEventId) return;
+    if (!confirm('¿Borrar este evento de Google Calendar?')) return;
+    if (!accessToken) { connectAndSync(); return toast('Conecta primero con Google'); }
+    try {
+      await apiFetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${editingEventId}`, { method: 'DELETE' });
+      await fetchMonthEvents();
+      renderDayList();
+      resetForm();
+      toast('Evento borrado');
+    } catch (e) {
+      toast(e.message === 'EXPIRED' ? 'Sesión caducada: pulsa Sync' : 'Error al borrar el evento');
+    }
+  }
+
+  // --- Arranque ---
+  applyFont(localStorage.getItem('shifter_font') || '');
+  renderGrid();
+  registerNativeRedirectListener();
+  // Si ya hay una sesión guardada válida (APK), sincronizar al abrir.
+  if (accessToken && Date.now() < tokenExpiresAt) {
+    document.getElementById('dot').classList.add('on');
+    fetchMonthEvents();
+  }
+</script>
+</body>
+</html>
