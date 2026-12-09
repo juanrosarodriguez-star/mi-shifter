@@ -223,7 +223,7 @@
       Los estilos (colores, negrita y fondo de casilla) se guardan al final de la descripción del evento en Google Calendar como <code>[SHIFTER:{...}]</code> para que se sincronicen entre dispositivos.
     </p>
     <p style="font-size:12px;color:#64748b;line-height:1.4;">
-      La app ya trae configurado el cliente OAuth de Google («Mi Shifter APK Desktop»); al pulsar Sync el inicio de sesión se abre en el navegador del sistema (Chrome), no dentro de la app, porque Google bloquea el login dentro de un WebView. Si alguna vez hay que cambiarlo, pega aquí otro ID de cliente y se usará ese.
+      La app ya trae configurado el cliente OAuth de Google («Mi Shifter APK Android»); al pulsar Sync el inicio de sesión se abre en el navegador del sistema (Chrome), no dentro de la app, porque Google bloquea el login dentro de un WebView. Si alguna vez hay que cambiarlo, pega aquí otro ID de cliente y se usará ese.
     </p>
     <button class="primary" onclick="saveSettings()">Guardar y conectar</button>
   </div>
@@ -238,10 +238,13 @@
   // debe estar en "URI de redirección autorizados" del cliente OAuth web.
   const REDIRECT_URI = 'com.juanma.mishifter:/oauth2redirect';
   // Cliente OAuth ya creado en Google Cloud (proyecto «Mi Shifter Calendar»):
-  // tipo Aplicación de escritorio, para el flujo PKCE nativo de la APK.
-  // Es un identificador público, no un secreto; el usuario puede
-  // sustituirlo en Ajustes y se guardará el suyo en su lugar.
-  const DEFAULT_CLIENT_ID = '613490065199-ku1oaqegjmsf7qk9elfc5m52c2h9bcka.apps.googleusercontent.com';
+  // tipo Aplicación de Android, paquete com.juanma.mishifter, para el flujo
+  // PKCE nativo de la APK con redirección com.juanma.mishifter:/oauth2redirect.
+  // (El cliente de escritorio daba Error 400 redirect_uri_mismatch, porque
+  // solo admite redirección a http://127.0.0.1.) Es un identificador
+  // público, no un secreto; el usuario puede sustituirlo en Ajustes y se
+  // guardará el suyo en su lugar.
+  const DEFAULT_CLIENT_ID = '613490065199-7sja0kajqphfr1daikrfko1hjelj60mp.apps.googleusercontent.com';
   function getClientId() {
     return (localStorage.getItem('shifter_client_id') || '').trim() || DEFAULT_CLIENT_ID;
   }
