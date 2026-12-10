@@ -18,7 +18,7 @@ FILTER = """            <!-- Devolución del login de Google (navegador del sist
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.juanma.mishifter" android:host="oauth2redirect" />
+                <data android:scheme="com.juanma.mishifter" />
             </intent-filter>
 """
 
